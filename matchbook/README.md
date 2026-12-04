@@ -107,6 +107,19 @@ A crew is a group that decides together again and again (`api/crew.js`, `api/_cr
 - **Settings:** `ANTHROPIC_API_KEY` (receipt reading; without it, people type the total) and `DAILY_RECEIPT_LIMIT` (receipts read per day, default 100). Receipts are read with `claude-opus-5-5` (with server-side fallback on refusals), roughly a cent or two each.
 - **Events:** tab started, tab opened, split (first claim per person), paid.
 
+## Use Matchbook from Claude (MCP)
+
+`https://pm-toolkit-matchbook.vercel.app/mcp` is an MCP server (Streamable HTTP, no sign-in), so people can ask Claude or any MCP-capable assistant about going out in Manhattan. In Claude: **Settings → Connectors → Add custom connector**, paste the URL.
+
+| Tool | What it does |
+|---|---|
+| `search_places` | Google Places search in Manhattan by vibe, neighborhood, max price, and day + time (closed-then places left out) |
+| `whats_popping` | Tonight's busiest neighborhoods and places from real Matchbook activity (falls back to this week, then month) |
+| `best_of` | Any of the 34 Best-of lists, Manhattan-wide or one neighborhood |
+| `start_group_pick` | Makes a real deck (same checks and daily cap as the app) and returns the `/j/CODE` link to share |
+
+It's served by `api/boards.js` through a rewrite (`/mcp` → `/api/boards?op=mcp`), so it doesn't use one of the 12 Hobby functions. Google content is passed through live, never stored, and every answer credits Google Maps. Limits: 300 searches an hour per connection and `MCP_DAILY_LIMIT` (default 1,000) a day; new decks use the app's own limits. The stats page has a "Claude (MCP) calls" column.
+
 ## Best of Manhattan, Matchups and check-ins
 
 `api/boards.js`, `api/_best.js` and `api/_checkin.js`, shown on the app's **Top** tab. Manhattan only.

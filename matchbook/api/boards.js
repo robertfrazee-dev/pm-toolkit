@@ -16,6 +16,7 @@
 // POST /api/boards { op: "checkin", me, name, gid, lat, lng, tell }
 // GET  /api/boards?op=mine&me=PID                    your check-in points, weekly streak, spots
 // GET  /api/boards?op=tonight&<where>                anonymous: where people are out tonight
+// POST /mcp  → /api/boards?op=mcp                  the MCP server (see _mcp.js)
 // GET  /api/boards?op=trending&window=tonight|week|month&<where>[&auto=1]  what's hot from real activity only
 //                                                    (auto: if tonight is quiet, this week; then this month)
 import { PLAYER_RE, redis, pipeline, send, body, clientIp, allow, missingConfig, bump, cleanName } from "./_lib.js";
@@ -26,6 +27,7 @@ import { trending } from "./_trending.js";
 import { createQuest, getQuest, crewQuests, crewCheckins, progressOf, QUEST_RE, MAX_SPOTS } from "./_quests.js";
 import { TIERS, MARKS, marksOf, setMark, crewTier, checkedIn } from "./_tiers.js";
 import { miles } from "./_places.js";
+import { mcp } from "./_mcp.js";
 
 const boardInfo = (b) => ({ slug: b.slug, sec: b.sec, emoji: b.emoji, title: b.title, short: b.short, noun: b.noun });
 const whereInfo = (w) => ({ kind: w.kind, label: w.label });
@@ -223,6 +225,10 @@ async function tonightList(res, q) {
 }
 
 export default async function handler(req, res) {
+  // POST /mcp (rewritten here): Matchbook as an MCP server for Claude and other assistants. See _mcp.js.
+  if (new URL(req.url, "http://x").searchParams.get("op") === "mcp") {
+    try { return await mcp(req, res); } catch (e) { console.error(e); return send(res, 500, { jsonrpc: "2.0", id: null, error: { code: -32603, message: "Internal error" } }); }
+  }
   if (missingConfig().length) return send(res, 503, { error: "Not set up." });
   try {
     if (req.method === "GET") {
