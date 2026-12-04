@@ -6,25 +6,19 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - name: Group session upgrades are live
+      - name: MCP server is live
         run: |
-          S=https://pm-toolkit-matchbook.vercel.app
-          sleep 80
-          echo "=== page has the new code"; curl -s -m 30 "$S/" | grep -c "rsvpCard"
-          # A real deck: bars in the West Village, tonight at 9pm New York time.
-          read DAY MIN AT <<< $(TZ=America/New_York python3 -c 'import datetime,time;n=datetime.datetime.now();t=n.replace(hour=21,minute=0,second=0,microsecond=0);t=t if t>n else t+datetime.timedelta(days=1);print((t.weekday()+1)%7, 21*60, int(time.mktime(t.timetuple())*1000))')
-          echo "day=$DAY min=$MIN at=$AT"
-          R=$(curl -s -m 60 -X POST -H 'content-type: application/json' -d "{\"playerId\":\"diagrob00001\",\"area\":\"West Village, New York\",\"category\":\"bars\",\"count\":10,\"radiusMi\":1,\"whenAt\":$AT,\"whenDay\":$DAY,\"whenMin\":$MIN,\"whenLabel\":\"Tonight 9pm\"}" "$S/api/deck"); echo "$R"
-          C=$(echo "$R" | python3 -c 'import json,sys;print(json.load(sys.stdin).get("code",""))')
-          curl -s -m 30 "$S/api/deck?code=$C&me=diagrob00001" | python3 -c '
-          import json,sys
-          d=json.load(sys.stdin)["deck"];w=d.get("when");print("when:",w)
-          def op(h,day,m):
-              if not h: return None
-              t=day*1440+m
-              return any(c is None or o<=t<c or o<=t+10080<c for o,c in h)
-          for p in d["places"]: print(" ", p["name"], "|", p.get("kind"), "| hours:", len(p["hours"]) if p.get("hours") else None, "| open 9pm:", op(p.get("hours"), w["day"], w["min"]))'
-          # Veto + blind on the live deck.
-          curl -s -m 30 -X POST -H 'content-type: application/json' -d "{\"type\":\"swipe\",\"code\":\"$C\",\"playerId\":\"diagrob00001\",\"name\":\"Rob\",\"likes\":[\"p1\",\"p2\"],\"passes\":[],\"veto\":\"p3\"}" "$S/api/action"; echo
-          curl -s -m 30 -X POST -H 'content-type: application/json' -d "{\"type\":\"swipe\",\"code\":\"$C\",\"playerId\":\"diagjess0001\",\"name\":\"Jess\",\"likes\":[\"p1\"],\"passes\":[]}" "$S/api/action"; echo
-          curl -s -m 30 "$S/api/deck?code=$C&me=diagjess0001" | python3 -c 'import json,sys;d=json.load(sys.stdin);print("as Jess: rob =",d["swipes"]["diagrob00001"],"| yes =",d["yes"],"| vetoed =",d["vetoed"])'
+          S=https://pm-toolkit-matchbook.vercel.app/mcp
+          H='-H content-type:application/json -H accept:application/json,text/event-stream'
+          rpc() { curl -s -m 60 -X POST $H -d "$1" "$S" -w "  [HTTP %{http_code}, %{time_total}s]\n"; }
+          tool() { curl -s -m 60 -X POST $H -d "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"tools/call\",\"params\":{\"name\":\"$1\",\"arguments\":$2}}" "$S" | python3 -c 'import json,sys;r=json.load(sys.stdin);r=r.get("result",r);print("ERROR" if r.get("isError") else "", r.get("content",[{}])[0].get("text",r))'; echo; }
+          echo "=== initialize"; rpc '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"diag","version":"1"}}}'
+          echo "=== notification"; curl -s -o /dev/null -w "%{http_code}\n" -X POST $H -d '{"jsonrpc":"2.0","method":"notifications/initialized"}' "$S"
+          echo "=== GET"; curl -s -o /dev/null -w "%{http_code}\n" "$S"
+          echo "=== tools/list"; curl -s -X POST $H -d '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' "$S" | python3 -c 'import json,sys;print([t["name"] for t in json.load(sys.stdin)["result"]["tools"]])'
+          echo "=== search_places"; tool search_places '{"query":"cozy wine bar","neighborhood":"West Village","time":"9pm","limit":5}'
+          echo "=== whats_popping"; tool whats_popping '{}'
+          echo "=== whats_popping bars LES"; tool whats_popping '{"neighborhood":"LES","bars_only":true}'
+          echo "=== best_of"; tool best_of '{"category":"dive-bar","neighborhood":"East Village","limit":5}'
+          echo "=== start_group_pick"; tool start_group_pick '{"query":"cocktail bars","neighborhood":"Murray Hill","day":"saturday","time":"10pm","count":8}'
+          echo "=== bad hood"; tool search_places '{"query":"bars","neighborhood":"Williamsburg"}'
