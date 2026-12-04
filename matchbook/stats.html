@@ -88,6 +88,7 @@ const COLS = [
   ["People joined", (d) => d.joins || 0],
   ["Reached ranking", (d) => d.ranking_started || 0],
   ["Winners", (d) => d.winners || 0],
+  ["Claude (MCP) calls", (d) => ["search_places", "whats_popping", "best_of", "start_group_pick"].reduce((a, k) => a + (d["mcp_" + k] || 0), 0)],
   ["Booking taps", (d) => Object.keys(d).filter((k) => k.startsWith("tap_")).reduce((a, k) => a + d[k], 0)],
   ["Group bookings confirmed", (d) => d.bookings_confirmed || 0],
   ["Booked ($)", (d) => Math.round((d.booking_cents || 0) / 100)],

@@ -17,6 +17,10 @@
       "destination": "/index.html"
     },
     {
+      "source": "/mcp",
+      "destination": "/api/boards?op=mcp"
+    },
+    {
       "source": "/.well-known/apple-app-site-association",
       "destination": "/api/aasa"
     }
