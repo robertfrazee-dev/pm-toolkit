@@ -7,6 +7,7 @@
 //   whats_popping     tonight's activity from real Matchbook groups (neighborhoods, bars, places)
 //   best_of           a "Best ___" list (Google ratings, then moved by Matchbook votes and group picks)
 //   start_group_pick  start a swipe deck for the group and get the invite link
+//   find_group_deals  venues' group packages (price per person, group size, open times); booking happens in the app
 //
 // Google's content is fetched live and passed through, never stored; every answer credits Google Maps.
 import { send, body, clientIp, allow, underDailyCap, bump } from "./_lib.js";
@@ -14,6 +15,7 @@ import { HOODS, HOOD_NAMES, matchHood, inManhattan, hoodOf, whereFrom, BOARDS, b
 import { PRICE_LEVELS, CHAINS, shape, findPlaces, openAt } from "./_places.js";
 import { trending } from "./_trending.js";
 import deckHandler from "./deck.js";
+import { offersNear, availability, todayIn, weekday, getMany } from "./_market.js";
 
 const VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const MIDTOWN = { latitude: 40.758, longitude: -73.9855 };
@@ -134,6 +136,21 @@ export const TOOLS = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   },
+  {
+    name: "find_group_deals",
+    title: "Find group deals",
+    description: "Group packages venues offer through Matchbook (e.g. a table with bottles, a private karaoke room, a group dinner) with price per person, group size and open times. Each deal has a link where the group picks a time and everyone pays their own share; nobody is charged until the whole group has paid. Use when a group is planning ahead or asks about deals, packages or reserving for a group. Claude can't book or pay; share the link.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        neighborhood: HOOD_PROP,
+        group_size: { type: "integer", minimum: 2, maximum: 100, description: "How many people. Leaves out deals that don't fit the group." },
+        day: { type: "string", description: `"today", "tomorrow" or a weekday like "saturday" (New York time): only deals with an open time that day.` },
+        max_price_per_person: { type: "number", minimum: 1, description: "In dollars." },
+      },
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
 ];
 
 const str = (v, n) => String(v ?? "").replace(/[\u0000-\u001f<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, n);
@@ -227,17 +244,62 @@ async function startGroupPick(a, ip, origin) {
   ].join("\n"), { code: r.body.code, link, where: where.label, when: when?.label || "now" });
 }
 
+// ---------- group deals (venues' packages; booking and paying happen in the app, never through Claude) ----------
+const money = (c) => `$${(c / 100).toFixed(c % 100 ? 2 : 0)}`;
+const hhmm = (t) => clock(+t.slice(0, 2) * 60 + +t.slice(3, 5));
+// A New York date ("2026-12-05") and how to say it, or null for any day; undefined when it can't be read.
+function dateArg(dayText) {
+  const d = String(dayText || "").trim().toLowerCase(), NY = "America/New_York";
+  if (!d) return null;
+  if (d === "today" || d === "tonight") return { date: todayIn(NY), say: d };
+  if (d === "tomorrow") return { date: todayIn(NY, 1), say: d };
+  const i = d.length >= 3 ? DAYS.findIndex((x) => x.startsWith(d.slice(0, 3))) : -1;
+  if (i < 0) return undefined;
+  const off = (i - weekday(todayIn(NY)) + 7) % 7;
+  return { date: todayIn(NY, off), say: off === 0 ? "today" : off === 1 ? "tomorrow" : `on ${DAYS[i][0].toUpperCase()}${DAYS[i].slice(1)}` };
+}
+async function groupDeals(a, origin) {
+  const where = placeOf(str(a.neighborhood, 40)); if (!where) throw new ToolError(badHood(a.neighborhood));
+  const size = int(a.group_size, 2, 100, 0), maxPpp = Number(a.max_price_per_person) > 0 ? Math.round(Number(a.max_price_per_person) * 100) : 0;
+  const day = dateArg(a.day); if (day === undefined) throw new ToolError(`I couldn't read "${a.day}". Use "today", "tomorrow" or a weekday.`);
+  let list = (await offersNear(where.center.latitude, where.center.longitude, where.hood ? 1 : 4))
+    .filter((o) => (!size || (size >= o.minGroup && size <= o.maxGroup)) && (!maxPpp || o.ppp <= maxPpp)).slice(0, 15);
+  if (day) {
+    // Open times need the full offer (how many groups fit per time), not just its public side.
+    const full = await getMany(list.map((o) => `offer:${o.id}`));
+    list = (await Promise.all(list.map(async (o, i) => ({ ...o, open: full[i] ? (await availability(full[i], o.venue, day.date)).map((x) => x.time) : [] })))).filter((o) => o.open.length);
+  }
+  list = list.slice(0, 8);
+  const fit = size ? ` for ${size}` : "", dayText = day ? ` with an open time ${day.say}` : "";
+  if (!list.length) return result(`No group deals${fit} in ${where.label}${dayText} right now. Venues are still joining; search_places or start_group_pick can still help the group decide.`, { deals: [] });
+  const text = [
+    `${list.length} group ${list.length === 1 ? "deal" : "deals"}${fit} in ${where.label}${dayText}:`,
+    ...list.map((o, i) => {
+      const when = o.open ? `open ${o.open.map(hhmm).join(", ")}` : `${o.days.length === 7 ? "Every day" : o.days.map((d) => SHORT[d]).join("/")} at ${o.times.map(hhmm).join(", ")}`;
+      return `${i + 1}. ${o.title} at ${o.venue.name}${o.boosted ? " (sponsored)" : ""} — ${money(o.ppp)} a person, groups of ${o.minGroup}–${o.maxGroup}${size ? ` (${money(o.ppp * size)} total)` : ""} · ${when}`
+        + `${o.includes?.length ? `\n   Includes: ${o.includes.join(", ")}` : ""}\n   Book: ${origin}/o/${o.id}`;
+    }),
+    "",
+    "Booking happens on Matchbook: pick a time, then each person pays their own share by card. Nobody is charged until everyone has paid, and if the group doesn't fill in time the holds are released.",
+  ].join("\n");
+  return result(text, {
+    where: where.label, date: day?.date || null,
+    deals: list.map((o) => ({ title: o.title, venue: o.venue.name, address: o.venue.address, price_per_person: o.ppp / 100, min_group: o.minGroup, max_group: o.maxGroup, includes: o.includes || [], days: o.days.map((d) => SHORT[d]), times: o.times, open_times: o.open || null, sponsored: !!o.boosted, link: `${origin}/o/${o.id}` })),
+  });
+}
+
 async function callTool(name, args, ctx) {
   const a = args && typeof args === "object" ? args : {};
   if (name === "search_places") return searchPlaces(a, ctx.ip);
   if (name === "whats_popping") return whatsPopping(a);
   if (name === "best_of") return bestOf(a);
   if (name === "start_group_pick") return startGroupPick(a, ctx.ip, ctx.origin);
+  if (name === "find_group_deals") return groupDeals(a, ctx.origin);
   return null;
 }
 
 // ---------- JSON-RPC ----------
-const INSTRUCTIONS = "Matchbook helps groups decide where to go out in Manhattan (Manhattan only). Use search_places to find spots, whats_popping for where groups are actually going tonight, best_of for a category ranking, and start_group_pick when friends need to decide together: share the link it returns. Link places with their Google Maps URL.";
+const INSTRUCTIONS = "Matchbook helps groups decide where to go out in Manhattan (Manhattan only). Use search_places to find spots, whats_popping for where groups are actually going tonight, best_of for a category ranking, and start_group_pick when friends need to decide together: share the link it returns. find_group_deals finds venues' group packages; booking and paying happen on Matchbook through the deal's link, never in the chat. Link places with their Google Maps URL.";
 const reply = (id, r) => ({ jsonrpc: "2.0", id, result: r });
 const error = (id, code, message) => ({ jsonrpc: "2.0", id: id ?? null, error: { code, message } });
 

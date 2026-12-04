@@ -5,6 +5,10 @@
       "destination": "/index.html"
     },
     {
+      "source": "/o/:id",
+      "destination": "/index.html"
+    },
+    {
       "source": "/b/:id",
       "destination": "/index.html"
     },

@@ -3430,7 +3430,10 @@ const billLink = billFromUrl(location.pathname);
 function trackEvent(e, extra = {}) { fetch("/api/click", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "event", e, pid: ME, ...extra }), keepalive: true }).catch(() => {}); }
 if (fromLink && store.get("mb.opened." + fromLink.toUpperCase()) !== "1") { store.set("mb.opened." + fromLink.toUpperCase(), "1"); trackEvent("link_opened", { code: fromLink.toUpperCase() }); }
 const bookingLink = (location.pathname.match(/^\/b\/([A-Za-z0-9]{6,24})/) || [])[1];
-if (bookingLink) { if (new URLSearchParams(location.search).get("paid")) toast("Payment received. Your card is only charged once everyone's paid."); openBooking(bookingLink); }
+// A deal's own link (Claude shares these): /o/OFFERID opens the deal to book.
+const offerLink = (location.pathname.match(/^\/o\/([A-Za-z0-9]{6,24})/) || [])[1];
+if (offerLink) openOffer(offerLink, "link");
+else if (bookingLink) { if (new URLSearchParams(location.search).get("paid")) toast("Payment received. Your card is only charged once everyone's paid."); openBooking(bookingLink); }
 else if (billLink) openBill(billLink); else if (crewLink) openCrew(crewLink); else if (fromLink) openSession(fromLink); else render();
 </script>
 </body>

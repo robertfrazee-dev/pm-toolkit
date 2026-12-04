@@ -130,6 +130,7 @@ A crew is a group that decides together again and again (`api/crew.js`, `api/_cr
 | `whats_popping` | Tonight's busiest neighborhoods and places from real Matchbook activity (falls back to this week, then month) |
 | `best_of` | Any of the 34 Best-of lists, Manhattan-wide or one neighborhood |
 | `start_group_pick` | Makes a real deck (same checks and daily cap as the app) and returns the `/j/CODE` link to share |
+| `find_group_deals` | Venues' live group deals by neighborhood, group size, budget and day, each with a `/o/OFFERID` link that opens it in the app to book. Claude never books or pays. |
 
 It's served by `api/boards.js` through a rewrite (`/mcp` → `/api/boards?op=mcp`), so it doesn't use one of the 12 Hobby functions. Google content is passed through live, never stored, and every answer credits Google Maps. Limits: 300 searches an hour per connection and `MCP_DAILY_LIMIT` (default 1,000) a day; new decks use the app's own limits. The stats page has a "Claude (MCP) calls" column.
 
