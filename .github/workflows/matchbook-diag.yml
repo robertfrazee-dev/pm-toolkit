@@ -12,6 +12,11 @@ jobs:
           H='-H content-type:application/json -H accept:application/json,text/event-stream'
           rpc() { curl -s -m 60 -X POST $H -d "$1" "$S" -w "  [HTTP %{http_code}, %{time_total}s]\n"; }
           tool() { curl -s -m 60 -X POST $H -d "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"tools/call\",\"params\":{\"name\":\"$1\",\"arguments\":$2}}" "$S" | python3 -c 'import json,sys;r=json.load(sys.stdin);r=r.get("result",r);print("ERROR" if r.get("isError") else "", r.get("content",[{}])[0].get("text",r))'; echo; }
+          B=https://pm-toolkit-matchbook.vercel.app
+          echo "=== app trending"; curl -s -m 60 "$B/api/boards?op=trending&auto=1" -w "  [HTTP %{http_code}]\n" | cut -c1-300
+          echo "=== app boards"; curl -s -m 60 "$B/api/boards?op=board&slug=pizza" -w "  [HTTP %{http_code}]\n" | cut -c1-200
+          echo "=== app deck read"; curl -s -m 60 "$B/api/deck?code=ZZZZZ" -w "  [HTTP %{http_code}]\n" | cut -c1-200
+          echo "=== app hot"; curl -s -m 60 "$B/api/hot?lat=40.73&lng=-74.0" -w "  [HTTP %{http_code}]\n" | cut -c1-200
           echo "=== initialize"; rpc '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"diag","version":"1"}}}'
           echo "=== notification"; curl -s -o /dev/null -w "%{http_code}\n" -X POST $H -d '{"jsonrpc":"2.0","method":"notifications/initialized"}' "$S"
           echo "=== GET"; curl -s -o /dev/null -w "%{http_code}\n" "$S"
